@@ -72,8 +72,8 @@ session() {
 
     ip=$(ipconfig getifaddr "$IFACE" 2>/dev/null)
     if [ -z "$ip" ]; then
-      # ipconfig'in geçici servisi ağ değişiminde düşebilir; ara ara yeniden iste
-      [ $((noip % 5)) = 0 ] && ipconfig set "$IFACE" DHCP
+      # "Android USB" servisi varsa adresi macOS kendisi alır; gelmezse elle iste
+      [ $((noip % 5)) = 2 ] && ipconfig set "$IFACE" DHCP
       noip=$((noip+1)); status baglaniyor ""
       if [ $noip -ge 15 ]; then log "IP alınamadı"; return; fi
     else

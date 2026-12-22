@@ -6,5 +6,6 @@ if [ -e "/Library/Application Support/TetherBar/wifi-kapatildi" ]; then
   d=$(networksetup -listallhardwareports | awk '/^Hardware Port: Wi-Fi/{getline; print $2; exit}')
   [ -n "$d" ] && networksetup -setairportpower "$d" on
 fi
+"/Library/Application Support/TetherBar/bin/netservice" remove
 rm -f /Library/LaunchDaemons/com.local.tetherbar.plist /var/run/tetherbar.status /var/log/tetherbar.log /var/log/tetherbar-surucu.log
 rm -rf "/Library/Application Support/TetherBar"

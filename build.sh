@@ -23,6 +23,7 @@ cmake --build "$SRC/build" -j4 >/dev/null
 # 2. The menu bar app
 mkdir -p "$APP/Contents/MacOS" "$PAY/bin"
 swiftc -O -swift-version 5 -target "$(uname -m)-apple-macosx13.3" main.swift -o "$APP/Contents/MacOS/TetherBar"
+swiftc -O -swift-version 5 -target "$(uname -m)-apple-macosx13.3" netservice.swift -o "$PAY/bin/netservice"
 cp payload/* "$PAY/"
 cp "$SRC/LICENSE" "$PAY/TetherKit-LICENSE.txt"
 
@@ -41,8 +42,8 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleName</key><string>TetherBar</string>
 <key>CFBundleExecutable</key><string>TetherBar</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>1.1</string>
+<key>CFBundleVersion</key><string>2</string>
 <key>LSMinimumSystemVersion</key><string>13.3</string>
 <key>LSUIElement</key><true/>
 </dict></plist>

@@ -14,7 +14,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // Uygulamadaki servis dosyaları kurulu olanlardan farklı mı?
     var outdated: Bool {
         guard installed, let r = Bundle.main.resourcePath else { return false }
-        return ["run.sh", "bin/tetherkit-cli", "bin/libusb-1.0.0.dylib"].contains {
+        return ["run.sh", "bin/tetherkit-cli", "bin/libusb-1.0.0.dylib", "bin/netservice"].contains {
             !fm.contentsEqual(atPath: "\(r)/payload/\($0)", andPath: "\(base)/\($0)")
         }
     }
@@ -84,6 +84,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add("Bağlanınca Wi-Fi'yi kapat", #selector(tWifi), on: !flag("wifi-acik-kalsin"))
             add("Mac açılınca simgeyi göster", #selector(tLogin), on: SMAppService.mainApp.status == .enabled)
             m.addItem(.separator())
+            add("Ağ ayarlarını aç", #selector(openNet))
             add("Günlüğü aç", #selector(openLog))
             add("Servisi kaldır…", #selector(uninstall))
         } else { add("Kur…", #selector(offerInstall)) }
@@ -100,6 +101,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func openLog() { NSWorkspace.shared.open([URL(fileURLWithPath: "/var/log/tetherbar.log")],
         withApplicationAt: URL(fileURLWithPath: "/System/Applications/Utilities/Console.app"), configuration: NSWorkspace.OpenConfiguration()) }
+    @objc func openNet() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension")!) }
     @objc func quit() { NSApp.terminate(nil) }
 
     @discardableResult
@@ -145,7 +147,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func offerUpdate() {
         guard !busy, alert("TetherBar güncellensin mi?",
-            "Sürücünün yeni sürümü hazır. Telefon bağlıysa bağlantı birkaç saniye kesilip geri gelir.\n\nMac şifren istenecek.",
+            "Servisin yeni sürümü hazır. Bağlantı System Settings > Network'te \"Android USB\" adıyla görünecek. Telefon bağlıysa bağlantı birkaç saniye kesilip geri gelir.\n\nMac şifren istenecek.",
             ok: "Güncelle", cancel: "Sonra") else { return }
         admin("install.sh", String(getuid())) { err in
             if let err, !err.contains("-128") { self.alert("Güncelleme olmadı", err) }
