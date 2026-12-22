@@ -1,0 +1,122 @@
+diff --git a/include/tetherkit/common/frame_ring.h b/include/tetherkit/common/frame_ring.h
+index 2a62f7f..c6070ad 100644
+--- a/include/tetherkit/common/frame_ring.h
++++ b/include/tetherkit/common/frame_ring.h
+@@ -22,6 +22,9 @@
+ // 「一次 write() 发一帧」变成两次，反而更慢。
+ #pragma once
+ 
++#include <dispatch/dispatch.h>
++
++#include <atomic>
+ #include <cassert>
+ #include <cstddef>
+ #include <cstdint>
+@@ -81,7 +84,7 @@ class FrameRing {
+   FrameRing& operator=(const FrameRing&) = delete;
+   FrameRing(FrameRing&&) = delete;
+   FrameRing& operator=(FrameRing&&) = delete;
+-  ~FrameRing() = default;
++  ~FrameRing() { dispatch_release(reader_wakeup_); }
+ 
+   [[nodiscard]] std::size_t Capacity() const noexcept { return cursor_.Capacity(); }
+ 
+@@ -111,6 +114,7 @@ class FrameRing {
+     assert(length <= max_frame_bytes_);
+     StoreLength(pending_write_index_, length);
+     cursor_.PublishWrite();
++    WakeReader();
+   }
+ 
+   /// 便捷入口：拷贝一整帧进队列。成功返回 true，队列满或帧超长返回 false。
+@@ -192,6 +196,7 @@ class FrameRing {
+     void Publish() noexcept {
+       if (staged_ != 0) {
+         ring_->cursor_.PublishWrite(staged_);
++        ring_->WakeReader();
+         published_ += staged_;
+         staged_ = 0;
+       }
+@@ -303,6 +308,32 @@ class FrameRing {
+   // 观测
+   // ---------------------------------------------------------------------------
+ 
++  /// Consumer: sleep until the producer publishes, WakeReader() is called, or the
++  /// timeout expires. May return spuriously; callers re-check their conditions.
++  ///
++  /// The seq_cst fences pair with those in WakeReader(): either the producer sees
++  /// reader_waiting_, or the consumer sees the new frame. No wakeup is lost.
++  void WaitReadable(std::uint32_t timeout_millis) noexcept {
++    reader_waiting_.store(true, std::memory_order_relaxed);
++    std::atomic_thread_fence(std::memory_order_seq_cst);
++    if (cursor_.SizeSnapshot() == 0) {
++      (void)dispatch_semaphore_wait(
++          reader_wakeup_,
++          dispatch_time(DISPATCH_TIME_NOW,
++                        static_cast<std::int64_t>(timeout_millis) * 1'000'000));
++    }
++    reader_waiting_.store(false, std::memory_order_relaxed);
++  }
++
++  /// Any thread: wake a consumer sleeping in WaitReadable(). One load when it is not.
++  void WakeReader() noexcept {
++    std::atomic_thread_fence(std::memory_order_seq_cst);
++    if (reader_waiting_.load(std::memory_order_relaxed) &&
++        reader_waiting_.exchange(false, std::memory_order_acq_rel)) {
++      dispatch_semaphore_signal(reader_wakeup_);
++    }
++  }
++
+   [[nodiscard]] std::size_t SizeSnapshot() const noexcept { return cursor_.SizeSnapshot(); }
+ 
+   [[nodiscard]] std::uint64_t TotalEnqueued() const noexcept { return cursor_.TotalEnqueued(); }
+@@ -314,6 +345,9 @@ class FrameRing {
+   friend class BatchWrite;
+   friend class BatchRead;
+ 
++  dispatch_semaphore_t reader_wakeup_ = dispatch_semaphore_create(0);
++  alignas(kCacheLineSize) std::atomic<bool> reader_waiting_{false};
++
+   /// 槽位内布局：[0, 4) 存长度，[kSlotHeaderBytes, ...) 存帧数据。
+   ///
+   /// 帧数据从 kCacheLineSize 偏移开始，保证每帧的起始地址都是缓存行对齐的 ——
+diff --git a/src/core/bridge.cc b/src/core/bridge.cc
+index 4a22a64..098b27d 100644
+--- a/src/core/bridge.cc
++++ b/src/core/bridge.cc
+@@ -92,6 +92,7 @@ void Bridge::Stop() {
+   // ---------------------------------------------------------------------------
+   stop_requested_.store(true, std::memory_order_release);
+ 
++  rx_ring_->WakeReader();
+   link_->Interrupt();
+ 
+   if (receive_injector_.joinable()) {
+@@ -115,6 +116,7 @@ void Bridge::SetPaused(bool paused) noexcept {
+   if (!paused) {
+     return;
+   }
++  rx_ring_->WakeReader();
+ 
+   // 等 RX 注入线程确认它确实停住了。没有这一步，本函数返回之后 worker 仍可能
+   // 把一批已经取出的帧写到链路上：它可能刚过完上面那个标志检查。
+@@ -145,7 +147,7 @@ void Bridge::RunReceiveInjector() noexcept {
+       // 置确认位是给 SetPaused(true) 看的：从这里到下一轮看见 paused_ 变回
+       // false 之前，本线程不会碰 rx_ring_，所以这个确认是可信的。
+       rx_paused_ack_.store(true, std::memory_order_release);
+-      std::this_thread::yield();
++      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+       continue;
+     }
+ 
+@@ -169,7 +171,9 @@ void Bridge::RunReceiveInjector() noexcept {
+           continue;
+         }
+         idle_spins = 0;
+-        std::this_thread::yield();
++        // Sleep until the USB callback publishes a frame. The timeout only bounds
++        // how long a stop/pause request that raced with going to sleep can wait.
++        rx_ring_->WaitReadable(100);
+         continue;
+       }
+       idle_spins = 0;
