@@ -48,7 +48,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch f[0] {
         case "bagli": return (f[0], "Telefondan bağlı (\(ip))", "cable.connector")
         case "baglaniyor": return (f[0], "Bağlanıyor…", "ellipsis.circle")
-        case "internetyok": return (f[0], "Telefon bağlı, internet gelmiyor", "exclamationmark.triangle")
+        case "internetyok": return (f[0], "Telefonda internet yok, Wi-Fi kullanılıyor", "exclamationmark.triangle")
         case "duraklatildi": return (f[0], "Duraklatıldı", "cable.connector.slash")
         case "elle": return (f[0], "TetherKit Terminal'de açık, onu kapat", "exclamationmark.triangle")
         default: return (f[0], "Telefon bekleniyor", "cable.connector.slash")
@@ -81,7 +81,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if installed {
             if outdated { add("Servisi güncelle…", #selector(offerUpdate)) }
             add("Otomatik bağlan", #selector(tAuto), on: !flag("duraklat"))
-            add("Bağlanınca Wi-Fi'yi kapat", #selector(tWifi), on: !flag("wifi-acik-kalsin"))
             add("Mac açılınca simgeyi göster", #selector(tLogin), on: SMAppService.mainApp.status == .enabled)
             m.addItem(.separator())
             add("Ağ ayarlarını aç", #selector(openNet))
@@ -92,7 +91,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func tAuto() { toggle("duraklat") }
-    @objc func tWifi() { toggle("wifi-acik-kalsin") }
     @objc func tLogin() {
         do {
             if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
@@ -138,7 +136,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func offerInstall() {
         guard !busy else { return }
         guard alert("TetherBar kurulsun mu?",
-            "Telefonu kabloyla takıp USB tethering'i açtığında Mac kendiliğinden bağlanır ve Wi-Fi'yi kapatır. Telefon gidince Wi-Fi'yi geri açar.\n\nArka plan servisi için bir kez Mac şifren istenecek.",
+            "Telefonu kabloyla takıp USB tethering'i açtığında Mac kendiliğinden bağlanır ve internet için telefonu kullanır. Telefon gidince Wi-Fi'ye döner.\n\nArka plan servisi için bir kez Mac şifren istenecek.",
             ok: "Kur", cancel: "Vazgeç") else { return }
         admin("install.sh", String(getuid())) { err in
             if let err { if !err.contains("-128") { self.alert("Kurulum olmadı", err) }; return }
@@ -147,7 +145,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func offerUpdate() {
         guard !busy, alert("TetherBar güncellensin mi?",
-            "Servisin yeni sürümü hazır. Bağlantı System Settings > Network'te \"Android USB\" adıyla görünecek. Telefon bağlıysa bağlantı birkaç saniye kesilip geri gelir.\n\nMac şifren istenecek.",
+            "Servisin yeni sürümü hazır. Wi-Fi artık kapanmayacak; telefon bağlıyken öncelik USB'de olacak. Telefon bağlıysa bağlantı birkaç saniye kesilip geri gelir.\n\nMac şifren istenecek.",
             ok: "Güncelle", cancel: "Sonra") else { return }
         admin("install.sh", String(getuid())) { err in
             if let err, !err.contains("-128") { self.alert("Güncelleme olmadı", err) }

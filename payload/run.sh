@@ -1,12 +1,14 @@
 #!/bin/bash
 # TetherBar servisi (root, launchd). Telefon USB tethering'de görününce sürücüyü
-# başlatır, IP alır, internet gerçekten geliyorsa Wi-Fi'yi kapatır; telefon
-# gidince Wi-Fi'yi açar.
+# başlatır ve internet gelip gelmediğini izler. Wi-Fi hep açık kalır; hangisinin
+# kullanılacağını ağ servis sırası belirler (USB önde).
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 BASE="/Library/Application Support/TetherBar"
 CLI="$BASE/bin/tetherkit-cli"
 PREF="$BASE/ayar"            # kullanıcı yazar; burada yalnızca dosya var mı diye bakılır
-MARK="$BASE/wifi-kapatildi"  # Wi-Fi'yi biz kapattık (çökme/yeniden başlatma için)
+NETSVC="$BASE/bin/netservice"
+MARK="$BASE/wifi-kapatildi"
+YIELD="$BASE/wifi-onde"       # önceliği geçici olarak Wi-Fi'ye verdik
 STATUS=/var/run/tetherbar.status
 DRVLOG=/var/log/tetherbar-surucu.log
 TICK=3
@@ -16,16 +18,15 @@ PID=""; IFACE=""; NEWIFS=""
 log() { echo "$(date '+%F %T') $*"; }
 status() { printf '%s|%s|%s\n' "$1" "$IFACE" "$2" > "$STATUS.tmp"; chmod 644 "$STATUS.tmp"; mv -f "$STATUS.tmp" "$STATUS"; }
 wifi_dev() { networksetup -listallhardwareports | awk '/^Hardware Port: Wi-Fi/{getline; print $2; exit}'; }
-wifi_off() {
-  [ -e "$PREF/wifi-acik-kalsin" ] && return
-  local d; d=$(wifi_dev); [ -n "$d" ] || return
-  touch "$MARK"; networksetup -setairportpower "$d" off; log "Wi-Fi kapatıldı"
-}
-wifi_on() {
+# Eski sürüm Wi-Fi'yi kapatıyordu; öyle kaldıysa bir kez aç
+wifi_restore() {
   [ -e "$MARK" ] || return
   local d; d=$(wifi_dev); [ -n "$d" ] || return
   networksetup -setairportpower "$d" on && rm -f "$MARK"; log "Wi-Fi açıldı"
 }
+# Normalde USB, Wi-Fi'nin önündedir. Telefonda internet yoksa geçici olarak arkaya alınır.
+usb_yield() { [ -e "$YIELD" ] && return; touch "$YIELD"; "$NETSVC" yield && log "öncelik Wi-Fi'ye geçti"; }
+usb_prefer() { [ -e "$YIELD" ] || return; "$NETSVC" prefer && rm -f "$YIELD" && log "öncelik USB'ye döndü"; }
 phone_present() { "$CLI" --list 2>/dev/null | grep -q 'Bus [0-9]'; }
 feths() { ifconfig -l | tr ' ' '\n' | grep '^feth' | sort -V; }
 online() { ping -b "$IFACE" -c 1 -t 3 -q 1.1.1.1 >/dev/null 2>&1 || ping -b "$IFACE" -c 1 -t 3 -q 8.8.8.8 >/dev/null 2>&1; }
@@ -41,7 +42,7 @@ disconnect() {
     log "bağlantı kapatıldı"
   fi
   PID=""; IFACE=""; NEWIFS=""
-  wifi_on
+  usb_prefer
 }
 trap 'disconnect; rm -f "$STATUS"; exit 0' TERM INT
 
@@ -62,11 +63,9 @@ connect() {
 }
 
 session() {
-  local ip fails=0 noip=0 miss=0 wifidone=0 n=0
+  local ip fails=0 oks=0 noip=0 miss=0 up=0 n=0 limit
   while kill -0 "$PID" 2>/dev/null; do
     if [ -e "$PREF/duraklat" ]; then log "kullanıcı duraklattı"; return; fi
-    # Ayar bağlıyken "Wi-Fi açık kalsın"a çevrildiyse hemen uygula
-    [ -e "$PREF/wifi-acik-kalsin" ] && wifi_on
     # Kablo çekildi / tethering kapandı mı? (sürücünün kendi fark etmesi uzun sürüyor)
     if phone_present; then miss=0; else miss=$((miss+1)); [ $miss -ge 2 ] && { log "telefon gitti"; return; }; fi
 
@@ -78,20 +77,20 @@ session() {
       if [ $noip -ge 15 ]; then log "IP alınamadı"; return; fi
     else
       noip=0
-      # Wi-Fi kapanana kadar her turda, sonra ~15 sn'de bir internet kontrolü
-      if [ $wifidone = 0 ] || [ $fails -gt 0 ] || [ $((n % 5)) = 0 ]; then
+      # Sorun varken her turda, yoksa ~15 sn'de bir internet kontrolü
+      if [ $up = 0 ] || [ $fails -gt 0 ] || [ -e "$YIELD" ] || [ $((n % 5)) = 0 ]; then
         if online; then
-          [ $fails -gt 0 ] && log "internet geri geldi"
-          fails=0
-          [ $wifidone = 0 ] && { log "bağlandı: $IFACE $ip"; wifi_off; wifidone=1; }
+          fails=0; oks=$((oks+1))
+          [ $up = 0 ] && { log "bağlandı: $IFACE $ip"; up=1; }
+          # Kısa süreli gelip gitmelerde ileri geri atlama: üst üste 3 başarı iste
+          [ $oks -ge 3 ] && usb_prefer
         else
-          fails=$((fails+1))
-          # Telefonda internet yoksa kullanıcıyı internetsiz bırakma
-          [ $fails = 5 ] && { log "telefondan internet gelmiyor"; wifi_on; }
+          oks=0; fails=$((fails+1)); limit=3; [ $up = 0 ] && limit=2
+          [ $fails = $limit ] && { log "telefondan internet gelmiyor"; usb_yield; }
         fi
       fi
-      if [ $fails -ge 3 ]; then status internetyok "$ip"
-      elif [ $wifidone = 1 ]; then status bagli "$ip"
+      if [ -e "$YIELD" ]; then status internetyok "$ip"
+      elif [ $up = 1 ]; then status bagli "$ip"
       else status baglaniyor "$ip"; fi
     fi
     n=$((n+1)); sleep $TICK
@@ -100,7 +99,7 @@ session() {
 }
 
 log "servis başladı"
-wifi_on   # önceki oturum Wi-Fi'yi kapalı bıraktıysa düzelt
+wifi_restore; usb_prefer   # yarım kalan önceki oturumu düzelt
 while true; do
   if [ -e "$PREF/duraklat" ]; then status duraklatildi ""
   elif pgrep -x tetherkit-cli >/dev/null; then status elle ""   # Terminal'den elle açılmış

@@ -4,13 +4,15 @@ Android USB tethering on a Mac, without the terminal. Plug the phone in, turn on
 
 macOS has no driver for RNDIS, the USB tethering protocol many Android phones use. [TetherKit](https://github.com/XiaoMiku01/TetherKit) provides one in user space, but you start it by hand and ask for an IP address yourself. TetherBar runs it for you from a small background service, with a menu bar icon that shows the state.
 
-- **Phone appears:** starts the driver, gets an IP address, checks that the internet really works, then turns Wi-Fi off.
-- **Phone leaves:** turns Wi-Fi back on.
-- **Phone is connected but has no internet:** turns Wi-Fi back on, so you are not left offline.
+- **Phone appears:** starts the driver, and the Mac uses the phone for internet. Wi-Fi stays on.
+- **Phone leaves:** the Mac goes back to Wi-Fi.
+- **Phone is connected but has no internet:** Wi-Fi gets priority until the phone is back online.
 
 While a phone is connected, it shows up in System Settings > Network as **Android USB**, like any other connection.
 
-Connecting automatically and turning Wi-Fi off can each be switched off in the menu. The menu is in Turkish.
+Connecting automatically can be switched off in the menu. The menu is in Turkish.
+
+If your Wi-Fi has IPv6 and your phone's connection does not, IPv6 traffic can still go over Wi-Fi while the phone is connected. Turn Wi-Fi off if you need everything to go through the phone.
 
 ## Install
 
@@ -37,7 +39,7 @@ The service runs as root, because creating a network interface needs it.
 |---|---|
 | `/Library/LaunchDaemons/com.local.tetherbar.plist` | starts the service |
 | `/Library/Application Support/TetherBar/` | service script, driver, libusb, settings |
-| "Android USB" in System Settings > Network | a network service for the `feth0` interface, placed below Wi-Fi in the service order. Your previous network settings are first copied to `ag-ayarlari-yedek.plist` in the folder above |
+| "Android USB" in System Settings > Network | a network service for the `feth0` interface, placed first in the service order. Your previous network settings are first copied to `ag-ayarlari-yedek.plist` in the folder above |
 | `/var/log/tetherbar.log`, `/var/log/tetherbar-surucu.log` | service and driver logs |
 
 It pings 1.1.1.1 (and 8.8.8.8 if that fails) through the phone to check the connection. It sends nothing else.

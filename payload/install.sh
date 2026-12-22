@@ -17,4 +17,5 @@ install -m 644 -o root -g wheel "$SRC/com.local.tetherbar.plist" "$P"
 [ -e "$BASE/ag-ayarlari-yedek.plist" ] || install -m 600 -o root -g wheel \
   /Library/Preferences/SystemConfiguration/preferences.plist "$BASE/ag-ayarlari-yedek.plist" || true
 "$BASE/bin/netservice" add >> /var/log/tetherbar.log 2>&1 || true
+"$BASE/bin/netservice" prefer >> /var/log/tetherbar.log 2>&1 || true   # USB, Wi-Fi'den önce
 launchctl bootstrap system "$P" || { sleep 3; launchctl bootstrap system "$P"; }
